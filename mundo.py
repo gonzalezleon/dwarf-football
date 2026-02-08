@@ -3,6 +3,7 @@ import random
 from jugador import Jugador
 from rich import print
 from rich.table import Table
+from config import TOTAL_FECHAS_DEFAULT, NIVEL_RIVAL_BASE
 
 class Equipo:
     def __init__(self, nombre):
@@ -26,7 +27,7 @@ class Liga:
         self.nombre = nombre_liga
         self.equipos = []
         self.fecha_actual = 1
-        self.total_fechas = 10 # 6 equipos -> 5 rivales x 2 (ida y vuelta) = 10 fechas
+        self.total_fechas = TOTAL_FECHAS_DEFAULT  # 6 equipos -> 5 rivales x 2 (ida y vuelta) = 10 fechas
         self.crear_estructura()
 
     def crear_estructura(self):
@@ -41,11 +42,12 @@ class Liga:
             eq.agregar_jugador(rival)
             self.equipos.append(eq)
 
-    def simular_fecha(self, jugador_usuario, tu_equipo, simular_partido_func, goles_usuario_en_partido=0, jugo_usuario=False):
+    def simular_fecha(self, jugador_usuario, tu_equipo, simular_partido_func, jugo_usuario=False, goles_usuario_en_partido=None):
         print(f"\n--- RESULTADOS DE LA FECHA {self.fecha_actual}/{self.total_fechas} ---")
         # Emparejamos los equipos de a dos para simular enfrentamientos
         random.shuffle(self.equipos)
-        nivel_rival_usuario = 40 # Valor por defecto
+        nivel_rival_usuario = NIVEL_RIVAL_BASE  # Valor por defecto
+        goles_usuario_registrados = 0
 
         # Resetear energía de la IA para que no jueguen siempre cansados (fix del 0-0)
         for eq in self.equipos:
@@ -61,20 +63,48 @@ class Liga:
             dificultad_1 = random.randint(30, 50)
             dificultad_2 = random.randint(30, 50)
 
-            if eq1 == tu_equipo: nivel_rival_usuario = dificultad_1
-            if eq2 == tu_equipo: nivel_rival_usuario = dificultad_2
+            if eq1 == tu_equipo: nivel_rival_usuario = dificultad_2
+            if eq2 == tu_equipo: nivel_rival_usuario = dificultad_1
 
-            # Goles del equipo 1 (basado en su estrella)
-            g1 = simular_partido_func(eq1.plantilla[0], nivel_rival=dificultad_1)
-            # Goles del equipo 2
-            g2 = simular_partido_func(eq2.plantilla[0], nivel_rival=dificultad_2)
+            def simular_equipo(eq, dificultad, es_usuario_en_eq):
+                nonlocal goles_usuario_registrados
+                jugador_ia = next((j for j in eq.plantilla if not j.es_usuario), None)
+                goles_ia, ev_ia = (simular_partido_func(jugador_ia, nivel_rival=dificultad) if jugador_ia else (0, []))
 
-            # Si el usuario jugó, sumamos sus goles al equipo correspondiente
-            if jugo_usuario:
-                if eq1 == tu_equipo: g1 += goles_usuario_en_partido
-                if eq2 == tu_equipo: g2 += goles_usuario_en_partido
-            
+                goles_user = 0
+                ev_user = []
+                if es_usuario_en_eq and jugo_usuario:
+                    if goles_usuario_en_partido is None:
+                        goles_user, ev_user = simular_partido_func(jugador_usuario, nivel_rival=dificultad)
+                    else:
+                        goles_user = goles_usuario_en_partido
+                        ev_user = []
+                    goles_usuario_registrados = goles_user
+
+                total = goles_ia + goles_user
+                return total, goles_ia, goles_user, jugador_ia, ev_ia + ev_user
+
+            g1, g1_ia, g1_user, ia1, ev1 = simular_equipo(eq1, dificultad_1, eq1 == tu_equipo)
+            g2, g2_ia, g2_user, ia2, ev2 = simular_equipo(eq2, dificultad_2, eq2 == tu_equipo)
+
             print(f"{eq1.nombre} {g1} - {g2} {eq2.nombre}")
+            # Resumen bajo resultado
+            def resumen_line(eq, total_goles, goles_ia, goles_user, jugador_ref, ev_extra):
+                partes = []
+                if jugador_ref:
+                    partes.append(f"{jugador_ref.nombre} {goles_ia} gol(es)")
+                if eq == tu_equipo and jugo_usuario:
+                    partes.append(f"{jugador_usuario.nombre} {goles_user} gol(es)")
+                if not partes:
+                    partes.append(f"sin figura ({total_goles} gol(es))")
+                line = f"   - {eq.nombre}: " + " | ".join(partes) + f"  (Total {total_goles})"
+                print(line)
+                for ev in ev_extra:
+                    print(f"      · {ev}")
+
+            resumen_line(eq1, g1, g1_ia, g1_user, ia1, ev1)
+            resumen_line(eq2, g2, g2_ia, g2_user, ia2, ev2)
+            print("-" * 60)
             
             # Reparto de puntos
             if g1 > g2: 
@@ -92,7 +122,7 @@ class Liga:
                 eq2.presupuesto += 10_000
 
         self.fecha_actual += 1
-        return nivel_rival_usuario
+        return nivel_rival_usuario, goles_usuario_registrados
 
     def aplicar_premios_fin_temporada(self):
         ordenados = sorted(self.equipos, key=lambda x: x.puntos, reverse=True)
@@ -184,6 +214,33 @@ class Liga:
                     eq.agregar_jugador(nuevo)
                     eq.presupuesto -= 100_000 # Costo operativo
 
+    def ajustar_nivel_planteles(self, tabla_final):
+        """
+        Ajusta ligeramente la habilidad y valor de los jugadores IA según rendimiento
+        de la temporada. Mejora a los de arriba, castiga a los de abajo.
+        """
+        total = len(tabla_final)
+        for pos, eq in enumerate(tabla_final):
+            # factor simple basado en posición
+            if pos == 0:
+                delta = random.randint(1, 2)
+            elif pos == 1:
+                delta = random.randint(0, 2)
+            elif pos >= total - 2:
+                delta = -random.randint(0, 2)
+            else:
+                delta = random.choice([-1, 0, 1])
+
+            for j in eq.plantilla:
+                if j.es_usuario:
+                    continue
+                j.habilidad = max(5, min(99, j.habilidad + delta))
+                # Ajuste de valor de mercado moderado
+                if delta > 0:
+                    j.valor_mercado += max(1000, int(j.valor_mercado * 0.07))
+                elif delta < 0:
+                    j.valor_mercado = max(10000, j.valor_mercado - max(1000, int(j.valor_mercado * 0.05)))
+
     def obtener_tabla_posiciones(self):
         table = Table(title="Tabla de Posiciones")
         table.add_column("Pos", justify="right", style="cyan", no_wrap=True)
@@ -196,11 +253,32 @@ class Liga:
             table.add_row(str(i+1), eq.nombre, str(eq.puntos), f"${eq.presupuesto:,}")
         return table
 
-    def obtener_tabla_goleadores(self):
+    def equipo_de(self, jugador):
+        for eq in self.equipos:
+            if jugador in eq.plantilla:
+                return eq
+        return None
+
+    def ranking_goleadores(self):
+        jugadores = []
+        for eq in self.equipos:
+            jugadores.extend(eq.plantilla)
+        # Eliminamos duplicados por identidad
+        ranking = sorted(list(set(jugadores)), key=lambda x: x.goles_totales, reverse=True)
+        return ranking
+
+    def obtener_tabla_goleadores(self, limite=10, resaltar_usuario=True):
         table = Table(title="Tabla de Goleadores")
         table.add_column("Jugador", style="yellow")
         table.add_column("Equipo", style="blue")
         table.add_column("Goles", justify="right", style="green")
+        
+        ranking = self.ranking_goleadores()
+        for j in ranking[:limite]:
+            equipo = self.equipo_de(j)
+            tag_equipo = equipo.nombre if equipo else "Sin club"
+            estilo = "bold green" if resaltar_usuario and j.es_usuario else "white"
+            table.add_row(j.nombre, tag_equipo, str(j.goles_totales), style=estilo)
         return table
 
     def generar_ofertas(self, jugador, equipo_actual):
@@ -224,14 +302,14 @@ class Liga:
         
         return candidatos[:cantidad]
 
-    def ejecutar_fichaje_usuario(self, jugador, equipo_origen, equipo_destino):
+    def ejecutar_fichaje_usuario(self, jugador, equipo_origen, equipo_destino, contrato=None):
         # 1. Transacción económica (Solo si tiene contrato)
         if jugador.contrato > 0:
             equipo_destino.presupuesto -= jugador.valor_mercado
             equipo_origen.presupuesto += jugador.valor_mercado
         
         # Renovamos contrato al fichar (Aleatorio 1-4 años)
-        jugador.contrato = random.randint(1, 4)
+        jugador.contrato = contrato if contrato else random.randint(1, 4)
         
         # 2. Transferencia física
         if jugador in equipo_origen.plantilla:

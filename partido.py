@@ -1,13 +1,13 @@
 import random
-from rich import print
 
 def simular_partido(jugador, nivel_rival=40):
     penalizacion_lesion = 0
+    eventos = []
     
     # Si está lesionado (>1 día), no debería jugar (regla estricta)
     # El manager debería bloquear esto, pero por seguridad retornamos 0
     if jugador.dias_lesion > 1:
-        return 0
+        return 0, ["No jugó por lesión"]
     elif jugador.dias_lesion == 1:
         # Juega con molestia (último día): penalización y riesgo
         penalizacion_lesion = 20
@@ -43,8 +43,9 @@ def simular_partido(jugador, nivel_rival=40):
     riesgo_extra = 0.3 if jugador.dias_lesion == 1 else 0
     
     if random.random() < riesgo_extra or jugador.check_lesion():
-        if jugador.es_usuario: 
-            print("[bold red]¡CRACK! Sentiste un pinchazo. Te lesionaste durante el partido.[/bold red]")
-            if riesgo_extra > 0: jugador.dias_lesion += random.randint(5, 15) # Recaída
+        # Si fue por recaída, alargamos lesión
+        if riesgo_extra > 0:
+            jugador.dias_lesion += random.randint(5, 15)
+        eventos.append("Se lesionó durante el partido")
     
-    return goles_en_partido
+    return goles_en_partido, eventos

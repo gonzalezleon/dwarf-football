@@ -83,11 +83,12 @@ Récord Goles en una Temp: {self.record_goles_temporada} ({self.record_goles_ani
         return False
 
     def aplicar_consecuencias_lesion(self):
-        # 10% base + 10% por día consecutivo
-        chance = 0.10 * self.dias_consecutivos_lesionado
-        # Si pasan 10 días (100%), es seguro que baja.
-        if chance > 1.0: chance = 1.0
-        
+        """
+        Probabilidad diaria de perder 1 punto de habilidad mientras dure la lesión.
+        Escala 10% por día consecutivo lesionado (1 día = 10%, 2 días = 20%, ...).
+        Se resetea al recuperarse.
+        """
+        chance = min(1.0, 0.10 * self.dias_consecutivos_lesionado)
         if random.random() < chance:
             self.habilidad = max(1, self.habilidad - 1)
             return True

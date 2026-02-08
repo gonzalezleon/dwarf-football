@@ -3,14 +3,18 @@ import random
 from jugador import Jugador
 from partido import simular_partido
 from mundo import Liga
-from rich import print
-from rich.console import Console
-from rich.panel import Panel
+from config import (
+    DIAS_SEMANA,
+    ENTRENAMIENTO_COSTE_ENERGIA,
+    DESCANSO_RECUPERO_ENERGIA,
+    VACACIONES_RECUPERO_DIAS,
+)
+import ui
 
-console = Console()
+console = ui.console
 
 def menu_principal():
-    console.print(Panel("[bold green]DWARF FOOTBALL[/bold green]", subtitle="Simulador de futbol"))
+    ui.mostrar_header()
     liga = Liga("Superliga")
     nombre = console.input("[bold]Tu nombre:[/bold] ")
     p = Jugador(nombre, es_usuario=True)
@@ -18,9 +22,9 @@ def menu_principal():
     # Te asignamos a un equipo al azar
     tu_equipo = random.choice(liga.equipos)
     tu_equipo.agregar_jugador(p)
-    console.print(f"[bold cyan]¡{tu_equipo.nombre} te ha fichado![/bold cyan]")
+    ui.mostrar_fichaje(tu_equipo.nombre)
 
-    dias_semana = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+    dias_semana = DIAS_SEMANA
     dia_idx = 0 # 0 es Lunes
     anio_actual = 2026 # Inicio carrera
     
@@ -34,7 +38,7 @@ def menu_principal():
             es_dia_partido = (dia_idx == 6) # Domingo
             nombre_dia = dias_semana[dia_idx]
 
-            p.mostrar_stats(tu_equipo.nombre, anio_actual)
+            ui.mostrar_stats_jugador(p, tu_equipo.nombre, anio_actual)
             console.print(f"[italic]Día: {nombre_dia} | Fecha Liga: {liga.fecha_actual}/{liga.total_fechas}[/italic]")
             
             if not es_dia_partido:
@@ -57,14 +61,7 @@ def menu_principal():
             
             op = console.input("[bold]>>[/bold] ")
 
-            # Lógica diaria de lesiones (Consecuencias)
-            if p.dias_lesion > 0:
-                p.dias_consecutivos_lesionado += 1
-                if p.aplicar_consecuencias_lesion():
-                    console.print("[bold red]¡Tu lesión ha empeorado y has perdido habilidad![/bold red]")
-                    console.input("Presiona Enter...")
-            else:
-                p.dias_consecutivos_lesionado = 0
+            dia_avanza = False
 
             # Lógica para días de semana (Lunes-Sábado)
             if not es_dia_partido:
@@ -82,17 +79,19 @@ def menu_principal():
                         else:
                             console.print("[yellow]Entrenamiento duro, pero no aprendiste nada nuevo hoy.[/yellow]")
                         
-                        p.energia -= 15
+                        p.energia -= ENTRENAMIENTO_COSTE_ENERGIA
                         if p.check_lesion(): console.print("[bold red]¡Te lesionaste entrenando![/bold red]")
                         console.input("\n[italic]Presiona Enter para continuar...[/italic]")
                         dia_idx += 1 
+                        dia_avanza = True
                 
                 elif op == "2":
-                    p.energia = min(100, p.energia + 20)
+                    p.energia = min(100, p.energia + DESCANSO_RECUPERO_ENERGIA)
                     if p.dias_lesion > 0: p.dias_lesion -= 1
                     console.print("[blue]Descansaste y recuperaste energías.[/blue]")
                     console.input("\n[italic]Presiona Enter para continuar...[/italic]")
                     dia_idx += 1
+                    dia_avanza = True
 
             # Lógica para Domingo (Partido)
             else:
@@ -106,19 +105,20 @@ def menu_principal():
                             if confirm.lower() != 's':
                                 continue # Vuelve al menú
 
-                        goles_usuario = simular_partido(p, nivel_rival=40) 
-                        liga.simular_fecha(p, tu_equipo, simular_partido, goles_usuario_en_partido=goles_usuario, jugo_usuario=True)
+                        nivel_rival, goles_usuario = liga.simular_fecha(p, tu_equipo, simular_partido, jugo_usuario=True)
                         p.actualizar_valor_partido(goles_usuario)
                         console.input("\n[italic]Presiona Enter para continuar...[/italic]")
                         dia_idx = 0 
+                        dia_avanza = True
                 
                 elif op == "2": # No jugar
                     console.print("Decidiste no jugar hoy. Ves el partido desde la grada.")
                     if p.dias_lesion > 0: p.dias_lesion -= 1
-                    p.energia = min(100, p.energia + 20)
+                    p.energia = min(100, p.energia + DESCANSO_RECUPERO_ENERGIA)
                     liga.simular_fecha(p, tu_equipo, simular_partido, jugo_usuario=False)
                     console.input("\n[italic]Presiona Enter para continuar...[/italic]")
                     dia_idx = 0
+                    dia_avanza = True
 
             # Opciones comunes
             if op == "3" or (es_dia_partido and op == "3"):
@@ -127,26 +127,15 @@ def menu_principal():
 
             elif op == "4" or (es_dia_partido and op == "4"):
                 tabla_gol = liga.obtener_tabla_goleadores()
-                todos = [p]
-                for eq in liga.equipos:
-                    todos.extend(eq.plantilla)
-                ranking = sorted(list(set(todos)), key=lambda x: x.goles_totales, reverse=True)
-                for i, j in enumerate(ranking[:10]):
-                    tag = "(VOS)" if j.es_usuario else f"({next(e.nombre for e in liga.equipos if j in e.plantilla)})"
-                    estilo = "bold green" if j.es_usuario else "white"
-                    tabla_gol.add_row(j.nombre, tag, str(j.goles_totales), style=estilo)
-                console.print(tabla_gol)
+                ui.mostrar_tabla(tabla_gol)
                 console.input("\n[italic]Presiona Enter para continuar...[/italic]")
             
             elif op == "5" or (es_dia_partido and op == "5"):
-                p.mostrar_estadisticas_carrera()
+                ui.mostrar_estadisticas_carrera(p)
                 console.input("\n[italic]Presiona Enter para continuar...[/italic]")
 
             elif op == "6" or (es_dia_partido and op == "6"):
-                console.print("\n--- PALMARÉS HISTÓRICO ---")
-                historico = sorted(liga.equipos, key=lambda x: x.titulos, reverse=True)
-                for eq in historico:
-                    console.print(f"{eq.nombre}: {eq.titulos} títulos")
+                ui.mostrar_palmares(liga)
                 console.input("\n[italic]Presiona Enter para continuar...[/italic]")
 
             elif op == "7" or (es_dia_partido and op == "7"):
@@ -155,9 +144,12 @@ def menu_principal():
                     mostrar_resumen_retiro(p)
                     sys.exit()
 
+            if dia_avanza:
+                procesar_lesion_diaria(p)
+
         # --- FIN DE TEMPORADA ---
         console.clear()
-        console.print(Panel("[bold gold1]!!! FINAL DE LA TEMPORADA !!![/bold gold1]"))
+        ui.mostrar_panel_fin_temporada()
 
         # 1. Determinar Campeón
         tabla_final = sorted(liga.equipos, key=lambda x: x.puntos, reverse=True)
@@ -170,11 +162,11 @@ def menu_principal():
             p.titulos_liga += 1
         
         liga.aplicar_premios_fin_temporada()
+        liga.ajustar_nivel_planteles(tabla_final)
         
         # 2. Determinar Goleador
-        todos_jugadores = [p]
-        for eq in liga.equipos: todos_jugadores.extend(eq.plantilla)
-        max_goleador = sorted(list(set(todos_jugadores)), key=lambda x: x.goles_totales, reverse=True)[0]
+        ranking = liga.ranking_goleadores()
+        max_goleador = ranking[0] if ranking else p
         
         console.print(f"BOTÍN DE ORO: [bold cyan]{max_goleador.nombre}[/bold cyan] ({max_goleador.goles_totales} goles)")
         if max_goleador == p:
@@ -204,23 +196,17 @@ def menu_principal():
             if op_fin == "1":
                 console.print(liga.obtener_tabla_posiciones())
             elif op_fin == "2":
-                # Reconstruimos tabla goleadores simple
-                # Ahora usamos goles_totales porque AUN NO llamamos a finalizar_temporada
-                ranking = sorted(list(set(todos_jugadores)), key=lambda x: x.goles_totales, reverse=True)
                 tabla_gol = liga.obtener_tabla_goleadores()
-                for j in ranking[:10]:
-                    estilo = "bold green" if j.es_usuario else "white"
-                    tabla_gol.add_row(j.nombre, str(j.goles_totales), style=estilo)
-                console.print(tabla_gol)
+                ui.mostrar_tabla(tabla_gol)
                 
             elif op_fin == "3":
                 # AQUI procesamos el cierre de temporada
                 p.finalizar_temporada(gano_liga, gano_botin, anio_actual)
                 
-                console.print("\n[bold blue]Simulando vacaciones (60 días)...[/bold blue]")
+                console.print(f"\n[bold blue]Simulando vacaciones ({VACACIONES_RECUPERO_DIAS} días)...[/bold blue]")
                 # Recuperación de vacaciones
                 p.energia = 100
-                p.dias_lesion = max(0, p.dias_lesion - 60)
+                p.dias_lesion = max(0, p.dias_lesion - VACACIONES_RECUPERO_DIAS)
                 
                 # Reinicio de temporada y gestión IA
                 liga.reiniciar_temporada()
@@ -230,8 +216,9 @@ def menu_principal():
                 
                 # --- MERCADO DE PASES ---
                 subtitulo = f"Valor: ${p.valor_mercado:,} | Contrato: {'LIBRE' if p.contrato == 0 else str(p.contrato) + ' años'}"
-                console.print(Panel("[bold green]MERCADO DE PASES[/bold green]", subtitle=subtitulo))
+                console.print(ui.Panel("[bold green]MERCADO DE PASES[/bold green]", subtitle=subtitulo))
                 ofertas = liga.generar_ofertas(p, tu_equipo)
+                ofertas_info = [(of, random.randint(1, 4)) for of in ofertas]
                 
                 if not ofertas:
                     console.print("[italic]No llegaron ofertas formales por tu pase este año.[/italic]")
@@ -246,28 +233,28 @@ def menu_principal():
                     else:
                         console.print(f"Te quedas en {tu_equipo.nombre} cumpliendo tu contrato ({p.contrato} años restantes).")
                 else:
-                    console.print(f"Has recibido {len(ofertas)} ofertas de transferencia:")
-                    for i, of in enumerate(ofertas):
-                        console.print(f"{i+1}. {of.nombre}")
+                    console.print(f"Has recibido {len(ofertas_info)} ofertas de transferencia:")
+                    for i, (of, contrato_prop) in enumerate(ofertas_info):
+                        console.print(f"{i+1}. {of.nombre} (contrato {contrato_prop} años)")
                     
                     opcion_quedarse = f"Rechazar todo y quedarse en {tu_equipo.nombre}"
                     if p.contrato == 0: opcion_quedarse += " (Negociar Renovación)"
                     else: opcion_quedarse += f" (Contrato vigente: {p.contrato} años)"
                     
-                    console.print(f"{len(ofertas)+1}. {opcion_quedarse}")
+                    console.print(f"{len(ofertas_info)+1}. {opcion_quedarse}")
                     
                     while True:
                         op_mercado = console.input("[bold]Elige una opción >>[/bold] ")
                         if op_mercado.isdigit():
                             idx = int(op_mercado) - 1
-                            if 0 <= idx < len(ofertas):
-                                nuevo_equipo = ofertas[idx]
-                                liga.ejecutar_fichaje_usuario(p, tu_equipo, nuevo_equipo)
+                            if 0 <= idx < len(ofertas_info):
+                                nuevo_equipo, contrato_prop = ofertas_info[idx]
+                                liga.ejecutar_fichaje_usuario(p, tu_equipo, nuevo_equipo, contrato=contrato_prop)
                                 tu_equipo = nuevo_equipo
                                 p.actualizar_historial(tu_equipo.nombre, anio_actual)
                                 console.print(f"[bold cyan]¡TRASPASO COMPLETADO! Ahora juegas para {tu_equipo.nombre}[/bold cyan]")
                                 break
-                            elif idx == len(ofertas):
+                            elif idx == len(ofertas_info):
                                 if p.contrato == 0:
                                     console.print(f"Decidiste negociar con {tu_equipo.nombre}.")
                                     p.contrato = random.randint(1, 4)
@@ -285,16 +272,16 @@ def menu_principal():
                 sys.exit()
 
 def mostrar_resumen_retiro(p):
-    contenido = f"""
-Nombre: {p.nombre}
-Edad de retiro: {p.edad} años
-Temporadas jugadas: {p.temporadas_jugadas}
-Goles totales: {p.goles_carrera}
-Títulos de Liga: {p.titulos_liga}
-Botines de Oro: {p.titulos_goleador}
-Valor Final: ${p.valor_mercado:,}
-"""
-    console.print(Panel(contenido, title="[bold gold1]LEYENDA DEL FÚTBOL[/bold gold1]", subtitle="Gracias por jugar"))
+    ui.mostrar_resumen_retiro(p)
+
+
+def procesar_lesion_diaria(jugador):
+    if jugador.dias_lesion > 0:
+        jugador.dias_consecutivos_lesionado += 1
+        if jugador.aplicar_consecuencias_lesion():
+            console.print("[bold red]Tu lesión ha empeorado y perdiste 1 punto de habilidad.[/bold red]")
+    else:
+        jugador.dias_consecutivos_lesionado = 0
 
 if __name__ == "__main__":
     menu_principal()
