@@ -17,7 +17,7 @@ def mostrar_stats_jugador(jugador, nombre_equipo, anio_actual):
     estado_salud = (
         f"[bold red]LESIONADO ({jugador.dias_lesion} días)[/bold red]"
         if jugador.dias_lesion > 0
-        else "[green]Saludable[/green]"
+        else "[green]En Forma[/green]"
     )
     contrato_str = f"{jugador.contrato} años" if jugador.contrato > 0 else "[bold yellow]LIBRE[/bold yellow]"
     contenido = f"""

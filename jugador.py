@@ -2,18 +2,24 @@ import random
 from rich import print
 from rich.panel import Panel
 
+POSICIONES = ("GK", "DEF", "ATQ")
+
 class Jugador:
-    def __init__(self, nombre, es_usuario=False):
+    def __init__(self, nombre, es_usuario=False, posicion="ATQ", edad=None, habilidad=None, contrato=None):
         self.nombre = nombre
         self.es_usuario = es_usuario
-        self.edad = 17 if es_usuario else random.randint(18, 34) # Edad aleatoria para IA
-        self.habilidad = random.randint(15, 35) if not es_usuario else 25
+        self.posicion = posicion
+        self.edad = edad if edad is not None else (17 if es_usuario else random.randint(18, 34)) # Edad aleatoria para IA
+        # Usuario arranca como delantero debutante decente
+        self.habilidad = habilidad if habilidad is not None else (random.randint(15, 45) if not es_usuario else random.randint(35, 50))
         self.energia = 100
         self.goles_totales = 0
         self.dias_lesion = 0
         self.dias_consecutivos_lesionado = 0
-        self.valor_mercado = 50000 # Valor inicial
-        self.contrato = 3 # Años de contrato inicial
+        self.estado = "activo"
+        self.valor_mercado = self.calcular_valor_mercado()
+        self.contrato = contrato if contrato is not None else random.randint(1, 3) # Años de contrato inicial
+        self.equipo_actual = None
         
         # Historial de carrera
         self.goles_carrera = 0
@@ -30,6 +36,7 @@ class Jugador:
         contenido = f"""
 Equipo: [bold magenta]{nombre_equipo}[/bold magenta]
 Edad: {self.edad} | Año: {anio_actual}
+Posición: {self.posicion}
 Habilidad: [bold cyan]{self.habilidad}[/bold cyan] | Energía: [bold yellow]{self.energia}%[/bold yellow]
 Estado: {estado_salud}
 Contrato: {contrato_str}
@@ -95,8 +102,6 @@ Récord Goles en una Temp: {self.record_goles_temporada} ({self.record_goles_ani
         return False
 
     def actualizar_valor_partido(self, goles):
-        if not self.es_usuario: return
-        
         if goles > 0:
             # Subida mínima por gol (ej 1% por gol)
             aumento = int(self.valor_mercado * (0.01 * goles))
@@ -114,29 +119,29 @@ Récord Goles en una Temp: {self.record_goles_temporada} ({self.record_goles_ani
             self.record_goles_temporada = self.goles_totales
             self.record_goles_anio = anio_actual
         
-        # Actualización de Valor de Mercado
-        if self.es_usuario:
-            # Ajuste para que no se doble exponencialmente. Usamos sumas fijas + porcentaje pequeño.
-            
-            # Campeón de liga
-            if gano_liga: 
-                self.valor_mercado += 200000 + int(self.valor_mercado * 0.10)
-            else:
-                # No ganar la liga (Bajada leve)
-                self.valor_mercado -= int(self.valor_mercado * 0.05)
-            
-            # Bota de oro
-            if gano_botin: 
-                self.valor_mercado += 300000 + int(self.valor_mercado * 0.15)
-            
-            # Temporada con menos de 10 goles
-            if self.goles_totales < 10:
-                self.valor_mercado -= int(self.valor_mercado * 0.10)
-            
-            # Asegurar mínimo
-            self.valor_mercado = max(10000, int(self.valor_mercado))
+        # Actualización de Valor de Mercado (igual para IA y usuario)
+        if gano_liga: 
+            self.valor_mercado += 100000 + int(self.valor_mercado * 0.10)
+        else:
+            self.valor_mercado -= int(self.valor_mercado * 0.05)
+        
+        if gano_botin: 
+            self.valor_mercado += 200000 + int(self.valor_mercado * 0.15)
+        
+        if self.goles_totales < 10:
+            self.valor_mercado -= int(self.valor_mercado * 0.10)
+        
+        self.valor_mercado = max(10000, int(self.valor_mercado))
 
         self.goles_totales = 0 # Reiniciamos para la nueva temporada
         if self.contrato > 0: self.contrato -= 1
         self.edad += 1
         self.temporadas_jugadas += 1
+
+    # --- Utilidades de generación / valoración ---
+    def calcular_valor_mercado(self):
+        # Valor simple dependiente de habilidad y edad
+        factor_edad = max(0.5, 1 - abs(28 - self.edad) * 0.03)
+        base = self.habilidad ** 2 * 120
+        jitter = random.uniform(0.95, 1.05)
+        return max(10000, int(base * factor_edad * jitter))
